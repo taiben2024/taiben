@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>专属声控台本与提词器</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;height:100%;background:#0f1115;color:#fff;font-family:-apple-system,"PingFang SC",sans-serif;overflow:hidden}
+  #gate{position:fixed;inset:0;background:#0f1115;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;z-index:100}
+  #gate h1{font-size:22px;margin:0 0 8px;color:#fe2c55}
+  #gate p{color:#888;font-size:14px;margin:0 0 20px;text-align:center;line-height:1.6}
+  #gate input{width:100%;max-width:320px;background:#1a1d24;border:1px solid #2a2e38;color:#fff;border-radius:10px;padding:12px;font-size:16px;text-align:center}
+  #gate button{width:100%;max-width:320px;background:#fe2c55;color:#fff;border:none;border-radius:10px;padding:13px;font-size:16px;font-weight:600;margin-top:12px;cursor:pointer}
+  #gate .err{color:#ff7675;font-size:13px;margin-top:10px;min-height:18px}
+
+  #app{display:none;height:100%;flex-direction:column;padding:16px;overflow-y:auto}
+  .header{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+  .header h2{font-size:18px;margin:0}
+  .form-group{margin-bottom:16px}
+  .form-group label{display:block;font-size:14px;color:#aaa;margin-bottom:8px}
+  .form-group input,.form-group textarea,.form-group select{width:100%;background:#1a1d24;border:1px solid #2a2e38;color:#fff;border-radius:10px;padding:12px;font-size:15px}
+  .form-group textarea{min-height:120px;resize:vertical}
+  #genBtn{background:#6c5ce7;color:#fff;border:none;border-radius:10px;padding:14px;font-size:16px;font-weight:600;cursor:pointer;width:100%}
+  #genBtn:disabled{opacity:.5}
+  .loading{display:none;text-align:center;color:#a29bfe;margin-top:20px;font-size:14px}
+  
+  #prompter{display:none;position:fixed;inset:0;background:#000;overflow:hidden;z-index:200}
+  #scroll{position:absolute;left:0;right:0;top:100%;padding:0 24px;white-space:pre-wrap;line-height:1.8;font-weight:600;will-change:transform;color:#fff}
+  #controls{position:fixed;bottom:0;left:0;right:0;background:rgba(0,0,0,.8);padding:10px;display:flex;gap:8px;align-items:center;justify-content:center;z-index:10;backdrop-filter:blur(8px);flex-wrap:wrap}
+  #controls button{background:#2a2e38;color:#fff;border:none;border-radius:8px;padding:10px 14px;font-size:14px;cursor:pointer}
+  #controls button.main{background:#fe2c55}
+  #controls button.voice-on{background:#6c5ce7;box-shadow:0 0 10px #6c5ce7}
+  .ad{position:fixed;top:8px;left:50%;transform:translateX(-50%);color:#555;font-size:12px;z-index:10;white-space:nowrap}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
+  .row label{font-size:13px;color:#aaa;display:flex;align-items:center;gap:6px}
+  .row input[type=range]{width:80px}
+</style>
+</head>
+<body>
+
+<div id="gate">
+  <h1>专属声控台本工具</h1>
+  <p>粉丝群专属<br>输入群公告口令开始使用</p >
+  <input id="pass" type="password" placeholder="输入口令" />
+  <button id="enterBtn">进入工具</button>
+  <div class="err" id="gateErr"></div>
+</div>
+
+<div id="app">
+  <div class="header">
+    <h2>AI 台本生成器</h2>
+    <div style="font-size:12px;color:#888">@退役电台主播 专属提供</div>
+  </div>
+  
+  <div class="form-group">
+    <label>你想听什么剧情？</label>
+    <input id="prompt" placeholder="例如：温柔姐姐哄睡 / 下大雨偶遇前女友 / 御姐吃醋" />
+  </div>
+  
+  <div class="form-group">
+    <label>角色设定</label>
+    <select id="role">
+      <option value="甜妹">甜妹（黏人、撒娇、小任性）</option>
+      <option value="御姐">御姐（霸道、宠溺、会撩）</option>
+      <option value="温柔姐姐">温柔姐姐（治愈、安抚、轻声细语）</option>
+    </select>
+  </div>
+
+  <button id="genBtn">生成大段专属台本</button>
+  <div class="loading" id="loading">AI 正在奋笔疾书，请稍候（约10-20秒）...</div>
+</div>
+
+<div id="prompter">
+  <div class="ad">本工具由 @退役电台主播 独家免费提供</div>
+  <div id="scroll"></div>
+  <div id="controls">
+    <button id="voiceBtn">开启声控</button>
+    <button id="pauseBtn" class="main">暂停</button>
+    <button id="slowerBtn">慢</button>
+    <button id="fasterBtn">快</button>
+    <button id="backBtn" style="background:#444">返回重写</button>
+  </div>
+</div>
+
+<script>
+// ====== 设置你的专属口令 ======
+const ACCESS_CODE = "TI2024A"; // 你想换口令就改这里
+// ============================
+
+const $ = id => document.getElementById(id);
+
+$('enterBtn').onclick = () => {
+  if ($('pass').value.trim() === ACCESS_CODE) {
+    $('gate').style.display='none';
+    $('app').style.display='flex';
+  } else {
+    $('gateErr').textContent = '口令不对，去看群公告';
+  }
+};
+
+// ====== 核心：调用 AI 生成台本 ======
+$('genBtn').onclick = async () => {
+  const prompt = $('prompt').value.trim();
+  const role = $('role').value;
+  if (!prompt) { alert('请先输入一句剧情指令！'); return; }
+
+  $('genBtn').disabled = true;
+  $('loading').style.display = 'block';
+
+  try {
+    const response = await fetch('/api/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: prompt, role: role })
+    });
+
+    if (!response.ok) throw new Error('生成失败，请检查后台额度');
+    const data = await response.json();
+    
+    // 拿到 AI 生成的文本，直接进入提词器
+    startPrompter(data.text);
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    $('genBtn').disabled = false;
+    $('loading').style.display = 'none';
+  }
+};
+
+// ====== 提词器核心逻辑（带有你的台本风格） ======
+let rafId = null, paused = false, offset = 0, lastTime = 0, scrollEl;
+let voiceMode = false;
+let audioContext, analyser, dataArray, micStream;
+let currentVolume = 0;
+const voiceThreshold = 15;
+let fontSize = 40, speed = 4;
+
+function startPrompter(text){
+  $('app').style.display='none';
+  $('prompter').style.display='block';
+  scrollEl = $('scroll');
+  scrollEl.textContent = text;
+  scrollEl.style.fontSize = fontSize + 'px';
+  scrollEl.style.top = '100%';
+  offset = 0; paused = false; lastTime = 0;
+  $('pauseBtn').textContent = '暂停';
+  cancelAnimationFrame(rafId);
+  rafId = requestAnimationFrame(step);
+}
+
+function step(ts){
+  if (!lastTime) lastTime = ts;
+  const dt = (ts - lastTime) / 1000;
+  lastTime = ts;
+  
+  let shouldScroll = !paused;
+  if (voiceMode && shouldScroll) {
+    if (currentVolume < voiceThreshold) shouldScroll = false;
+  }
+
+  if (shouldScroll){
+    const pxPerSec = 15 + speed * 18;
+    offset += pxPerSec * dt;
+    scrollEl.style.transform = `translateY(-${offset}px)`;
+    if (offset > scrollEl.offsetHeight + window.innerHeight){
+      paused = true;
+      $('pauseBtn').textContent = '继续';
+    }
+  }
+  rafId = requestAnimationFrame(step);
+}
+
+$('pauseBtn').onclick = () => { paused = !paused; $('pauseBtn').textContent = paused ? '继续' : '暂停'; lastTime = 0; };
+$('slowerBtn').onclick = () => { speed = Math.max(1, speed-1); };
+$('fasterBtn').onclick = () => { speed = Math.min(10, speed+1); };
+$('backBtn').onclick = () => {
+  cancelAnimationFrame(rafId);
+  $('prompter').style.display='none';
+  $('app').style.display='flex';
+  stopMic();
+  voiceMode = false;
+  $('voiceBtn').textContent = '开启声控';
+  $('voiceBtn').classList.remove('voice-on');
+};
+
+// ====== 麦克风声控 ======
+async function initMic() {
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    analyser = audioContext.createAnalyser();
+    analyser.fftSize = 256;
+    const source = audioContext.createMediaStreamSource(micStream);
+    source.connect(analyser);
+    dataArray = new Uint8Array(analyser.frequencyBinCount);
+    checkVolumeLoop();
+    return true;
+  } catch (err) { alert('无法获取麦克风权限'); return false; }
+}
+function checkVolumeLoop() {
+  if (!analyser) return;
+  analyser.getByteFrequencyData(dataArray);
+  let sum = 0;
+  for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+  currentVolume = sum / dataArray.length;
+  if (voiceMode) requestAnimationFrame(checkVolumeLoop);
+}
+function stopMic() {
+  if (micStream) micStream.getTracks().forEach(track => track.stop());
+  if (audioContext) audioContext.close();
+  analyser = null; currentVolume = 0;
+}
+$('voiceBtn').onclick = async () => {
+  if (!voiceMode) {
+    $('voiceBtn').textContent = '开启中...';
+    const success = await initMic();
+    if (success) {
+      voiceMode = true;
+      $('voiceBtn').textContent = '声控已开';
+      $('voiceBtn').classList.add('voice-on');
+      paused = false; $('pauseBtn').textContent = '暂停'; lastTime = 0;
+    } else { $('voiceBtn').textContent = '开启声控'; }
+  } else {
+    voiceMode = false; stopMic(); $('voiceBtn').textContent = '开启声控'; $('voiceBtn').classList.remove('voice-on');
+  }
+};
+</script>
+</body>
+</html>
